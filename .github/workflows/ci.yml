@@ -1,0 +1,13 @@
+name: Offline CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  offline-suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag ai-network-monitor:ci .
+      - run: >-
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges
+          --user 65534:65534 ai-network-monitor:ci

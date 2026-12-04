@@ -2,9 +2,9 @@
 # AI-Driven Network Monitor — Docker image (headless / evaluation mode)
 #
 # Builds a slim image that can:
-#   1. Run the headless self-test  (python test_detector.py)
+#   1. Run the offline regression suite (python -m unittest discover -v)
 #   2. Run the CICIDS2017 benchmark (python flow_eval/evaluate_cicids.py ...)
-#   3. Run the engine in background / API mode (no GUI)
+
 #
 # NOTE: The PyQt5 GUI (gui.py) requires a display and is NOT included here.
 #       To run the dashboard locally, install from requirements.txt on the host.
@@ -21,28 +21,20 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# ── System dependencies ───────────────────────────────────────────────────────
-# procps  → psutil needs /proc on Linux
-# gcc     → some scikit-learn wheels need a C compiler as fallback
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        procps \
-        gcc \
-    && rm -rf /var/lib/apt/lists/*
 
 # ── Python dependencies ───────────────────────────────────────────────────────
 COPY requirements-eval.txt .
-RUN pip install --upgrade pip \
-    && pip install -r requirements-eval.txt
+RUN pip install --prefer-binary -r requirements-eval.txt
 
 # ── Application code ──────────────────────────────────────────────────────────
-COPY config.py collector.py detector.py simulator.py \
-     engine.py mitigation.py storage.py test_detector.py ./
+COPY config.py collector.py detector.py simulator.py demo.py \
+     engine.py mitigation.py storage.py test_*.py ./
 COPY flow_eval/ ./flow_eval/
 
 # ── Default command: headless self-test ───────────────────────────────────────
 # Override at runtime:
 #   docker run --rm ai-network-monitor python flow_eval/evaluate_cicids.py --help
-CMD ["python", "test_detector.py"]
+CMD ["python", "-m", "unittest", "discover", "-v"]
 
 # =============================================================================
 # Build & run examples
