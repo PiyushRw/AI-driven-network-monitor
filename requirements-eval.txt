@@ -1,0 +1,6 @@
+# Shared runtime and offline evaluation dependencies (no Qt).
+psutil>=5.9
+numpy>=1.24
+scikit-learn>=1.3
+joblib>=1.3
+pandas>=2.0

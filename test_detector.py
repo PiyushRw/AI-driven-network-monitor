@@ -1,10 +1,34 @@
-"""Headless self-test: python test_detector.py  (no GUI, no real traffic)."""
+"""Offline regression checks for the detector, not a performance benchmark."""
+import unittest
+from unittest.mock import patch
+
 import numpy as np
 from detector import EnsembleDetector
+import config
 import simulator
 
-d = EnsembleDetector(); d.fit(simulator.normal(600))
-for name, X in [("normal", simulator.normal(200)), ("syn", simulator.attack(200, "syn")),
-                ("udp", simulator.attack(200, "udp")), ("http", simulator.attack(200, "http"))]:
-    flagged = np.mean([d.is_attack(x)[0] for x in X])
-    print(f"{name:7s} flagged {flagged:6.1%}")
+
+class DetectorTests(unittest.TestCase):
+    def test_ensemble_separates_seeded_fixture_windows(self):
+        with patch.object(simulator, 'rng', np.random.default_rng(42)):
+            detector = EnsembleDetector()
+            detector.fit(simulator.normal(600))
+            fixtures = {'normal': simulator.normal(40)}
+            fixtures.update({kind: simulator.attack(40, kind) for kind in ('syn', 'udp', 'http')})
+
+        for kind, windows in fixtures.items():
+            with self.subTest(kind=kind):
+                flagged = 0
+                for window in windows:
+                    alert, votes = detector.is_attack(window)
+                    self.assertEqual(set(votes), {'iforest', 'ocsvm', 'lof'})
+                    self.assertEqual(alert, sum(votes.values()) >= config.VOTES_NEEDED)
+                    flagged += alert
+                if kind == 'normal':
+                    self.assertLess(flagged, 10)
+                else:
+                    self.assertGreater(flagged, 30)
+
+
+if __name__ == '__main__':
+    unittest.main()

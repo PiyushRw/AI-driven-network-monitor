@@ -1,11 +1,12 @@
 """
-Evaluate the 3-model anomaly ensemble on the REAL CICIDS2017 CSVs (MachineLearningCVE folder).
+Evaluate a flow-level ensemble on CICIDS2017-format CSVs, not the live monitor.
 
-Protocol (unsupervised, honest):
-  * TRAIN  : benign flows only, first 70% of the Monday file (file order = time order)
+Example protocol (unsupervised):
+  * TRAIN  : benign flows only, first 70% of the Monday file in CSV row order
   * CALIB  : last 30% of Monday (benign) -> used ONLY to choose the alert threshold (target FPR)
   * TEST   : Friday-DDoS file (benign + DDoS) -> never seen in training or calibration
-  * Optional supervised baseline (Random Forest) for comparison, time-split inside the test file.
+  * Optional supervised baseline (Random Forest) uses labels from the test inputs and
+    a separate row-order split or stratified random fallback; not a comparable held-out test.
 
 Usage:
   python evaluate_cicids.py --train Monday-WorkingHours.pcap_ISCX.csv \
@@ -99,10 +100,12 @@ def main():
     ap.add_argument("--test", required=True, nargs="+", help="attack-day CSV(s)")
     ap.add_argument("--fpr", type=float, default=0.05)
     ap.add_argument("--max-test", type=int, default=60000)
-    ap.add_argument("--baseline", action="store_true")
+    ap.add_argument("--baseline", action="store_true", help="separate supervised comparison within test inputs")
     ap.add_argument("--dump", default="predictions.csv", help="per-row predictions file")
     ap.add_argument("--out", default="flow_detector.joblib")
     a = ap.parse_args()
+
+    print("Scope: offline per-flow CSV evaluation; not the live window detector or mitigation.")
 
     tr = load(a.train)
     print("train-file labels:", tr["Label"].value_counts().to_dict())
@@ -127,14 +130,15 @@ def main():
     e_cal, e_te = ensemble(s_cal, s_cal), ensemble(s_te, s_cal)
     rows.append(report("ENSEMBLE (mean robust-z)", e_cal, e_te, y, a.fpr))
 
-    if a.baseline:   # supervised upper bound: needs labels, time-split inside the test file
+    if a.baseline:
+        print("Supervised baseline uses labeled test-input rows and a separate evaluation split.")
         d = te_full.reset_index(drop=True); half = len(d) // 2
         Xd, yd = features(d), (~is_benign(d["Label"])).astype(int).values
-        tag = "time-split"
+        tag = "row-order split"
         if len(set(yd[:half])) < 2 or len(set(yd[half:])) < 2:   # one class missing in a half
             from sklearn.model_selection import train_test_split
             idx_tr, idx_te = train_test_split(np.arange(len(d)), test_size=0.5, stratify=yd, random_state=0)
-            tag = "random split (time-split impossible: a half had one class)"
+            tag = "stratified random split (a row-order half had one class)"
         else:
             idx_tr, idx_te = np.arange(half), np.arange(half, len(d))
         rf = RandomForestClassifier(n_estimators=150, n_jobs=-1, random_state=0).fit(Xd[idx_tr], yd[idx_tr])
